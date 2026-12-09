@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VoxScript AI — Real-Time Multilingual Speech-to-Text</title>
+  
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Lucide Icons via CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          animation: {
+            'pulse-ring': 'pulseRing 2s cubic-bezier(0.24, 0, 0.38, 1) infinite',
+            'blink-cursor': 'blink 1s step-end infinite',
+          },
+          keyframes: {
+            pulseRing: {
+              '0%': { transform: 'scale(0.95)', opacity: '0.75' },
+              '70%': { transform: 'scale(1.35)', opacity: '0' },
+              '100%': { transform: 'scale(1.35)', opacity: '0' },
+            },
+            blink: {
+              '0%, 100%': { opacity: '1' },
+              '50%': { opacity: '0' },
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* Custom subtle scrollbars for transcript box */
+    .transcript-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .transcript-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .transcript-scroll::-webkit-scrollbar-thumb {
+      background-color: rgba(148, 163, 184, 0.4);
+      border-radius: 9999px;
+    }
+    .transcript-scroll::-webkit-scrollbar-thumb:hover {
+      background-color: rgba(100, 116, 139, 0.6);
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen flex flex-col selection:bg-indigo-100 selection:text-indigo-900">
+
+  <!-- Top Navigation Header -->
+  <header class="bg-white border-b border-slate-200/80 sticky top-0 z-30 backdrop-blur-md bg-white/90">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 flex items-center justify-center text-white shadow-md shadow-indigo-500/20">
+          <i data-lucide="audio-waveform" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg font-bold tracking-tight text-slate-900">VoxScript Live</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200/60">
+              Assignment 1
+            </span>
+          </div>
+          <p class="text-xs text-slate-500 hidden sm:block">Real-Time Multilingual &amp; Hinglish Speech-to-Text Engine</p>
+        </div>
+      </div>
+
+      <!-- Status Pill -->
+      <div class="flex items-center gap-3">
+        <div id="statusBadge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200 transition-colors">
+          <span id="statusDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+          <span id="statusText">Ready to Listen</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Browser Compatibility Warning Banner (Hidden by default unless unsupported) -->
+  <div id="compatibilityBanner" class="hidden bg-amber-50 border-b border-amber-200 px-4 py-3">
+    <div class="max-w-6xl mx-auto flex items-start sm:items-center gap-3 text-amber-800 text-sm">
+      <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-600 shrink-0 mt-0.5 sm:mt-0"></i>
+      <div>
+        <strong class="font-semibold">Browser Notice:</strong> Your current browser does not fully support the Web Speech Recognition API. For the best real-time multilingual experience, please open this application in <strong>Google Chrome</strong>, <strong>Microsoft Edge</strong>, or <strong>Safari</strong> over HTTPS/localhost.
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- Left / Primary Column: Live Transcription Stage (8 cols on lg) -->
+      <div class="lg:col-span-8 flex flex-col gap-5">
+
+        <!-- Control & Audio Visualizer Bar -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 sm:p-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            
+            <!-- Language / Code-Switching Selector -->
+            <div class="flex-1 min-w-0">
+              <label for="languageSelect" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                Recognition Language &amp; Code-Switching Mode
+              </label>
+              <div class="relative">
+                <select id="languageSelect" class="w-full appearance-none bg-slate-50 hover:bg-slate-100/80 border border-slate-200 text-slate-800 text-sm font-medium rounded-xl pl-3.5 pr-10 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition cursor-pointer">
+                  <option value="hi-IN" selected>🇮🇳 Hindi + English (Hinglish Code-Switching — hi-IN)</option>
+                  <option value="en-IN">🇮🇳 Indian English + Hindi Mix (en-IN)</option>
+                  <option value="auto">🌐 Auto / Multilingual Adaptive (en-IN / hi-IN)</option>
+                  <option value="en-US">🇺🇸 English (United States — en-US)</option>
+                  <option value="es-ES">🇪🇸 Español (Spanish — es-ES)</option>
+                  <option value="fr-FR">🇫🇷 Français (French — fr-FR)</option>
+                  <option value="de-DE">🇩🇪 Deutsch (German — de-DE)</option>
+                  <option value="ja-JP">🇯🇵 日本語 (Japanese — ja-JP)</option>
+                </select>
+                <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-slate-500">
+                  <i data-lucide="chevron-down" class="w-4 h-4"></i>
+                </div>
+              </div>
+            </div>
+
+            <!-- Primary Mic Action Button -->
+            <div class="flex items-center gap-3 self-end sm:self-auto pt-1 sm:pt-5">
+              <div class="relative flex items-center justify-center">
+                <span id="micPulseRing" class="hidden absolute inset-0 rounded-xl bg-rose-500 animate-pulse-ring"></span>
+                <button id="toggleRecordBtn" type="button" class="relative z-10 inline-flex items-center justify-center gap-2.5 px-5 py-2.5 rounded-xl font-semibold text-sm text-white bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] shadow-md shadow-indigo-600/20 transition-all cursor-pointer">
+                  <i id="micIcon" data-lucide="mic" class="w-4 h-4"></i>
+                  <span id="recordBtnLabel">Start Listening</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Multilingual Tip Banner -->
+          <div class="mt-3.5 pt-3 border-t border-slate-100 flex items-start gap-2 text-xs text-slate-600">
+            <i data-lucide="sparkles" class="w-4 h-4 text-indigo-500 shrink-0 mt-0.5"></i>
+            <p id="modeHintText">
+              <strong class="text-slate-800">Hinglish Mode Active:</strong> Speak naturally mixing Hindi and English words in the same sentence (e.g., <em>"Kal meeting 10 baje schedule kar dena"</em>). Words stream live as you speak.
+            </p>
+          </div>
+
+          <!-- Real-Time Web Audio API Visualizer Canvas -->
+          <div class="mt-4 bg-slate-900 rounded-xl p-3 relative overflow-hidden border border-slate-800">
+            <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5 px-1">
+              <span class="flex items-center gap-1.5">
+                <span id="audioLevelIndicator" class="w-1.5 h-1.5 rounded-full bg-slate-600"></span>
+                LIVE AUDIO WAVEFORM
+              </span>
+              <span id="sessionTimer" class="text-slate-300">00:00</span>
+            </div>
+            <div class="w-full h-14 relative">
+              <canvas id="visualizerCanvas" class="w-full h-full block rounded-lg"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Main Transcript Display Card -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm flex flex-col overflow-hidden">
+          <!-- Transcript Card Header & Quick Actions -->
+          <div class="px-4 sm:px-5 py-3.5 border-b border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-semibold text-slate-800">Live Transcript</span>
+              <span id="activeLocalePill" class="px-2 py-0.5 text-[11px] font-mono font-medium rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/70">
+                hi-IN
+              </span>
+            </div>
+
+            <!-- Utility Buttons -->
+            <div class="flex items-center gap-1.5 sm:gap-2">
+              <button id="copyBtn" type="button" title="Copy transcript to clipboard" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 shadow-2xs transition cursor-pointer">
+                <i data-lucide="copy" class="w-3.5 h-3.5 text-slate-500"></i>
+                <span>Copy</span>
+              </button>
+              <button id="downloadBtn" type="button" title="Download transcript as .txt" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 shadow-2xs transition cursor-pointer">
+                <i data-lucide="download" class="w-3.5 h-3.5 text-slate-500"></i>
+                <span>Export .TXT</span>
+              </button>
+              <button id="clearBtn" type="button" title="Clear transcript" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-rose-600 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 shadow-2xs transition cursor-pointer">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">Clear</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Transcript Scrollable Area -->
+          <div id="transcriptContainer" class="transcript-scroll p-5 sm:p-6 min-h-[290px] max-h-[430px] overflow-y-auto relative leading-relaxed text-base sm:text-lg">
+            
+            <!-- Empty Placeholder State -->
+            <div id="emptyState" class="h-full min-h-[230px] flex flex-col items-center justify-center text-center px-4 select-none">
+              <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mb-3">
+                <i data-lucide="mic-vocal" class="w-6 h-6"></i>
+              </div>
+              <p class="text-sm font-medium text-slate-700">Your spoken words will appear here in real time</p>
+              <p class="text-xs text-slate-400 mt-1 max-w-sm">
+                Click <span class="font-semibold text-indigo-600">Start Listening</span> and speak in Hindi, English, or a natural mix of both.
+              </p>
+            </div>
+
+            <!-- Live Text Output Stream -->
+            <div id="transcriptContent" class="hidden whitespace-pre-wrap break-words">
+              <span id="finalSpan" class="text-slate-900 font-normal"></span><span id="interimSpan" class="text-indigo-600 italic font-medium bg-indigo-50/80 px-1 rounded"></span><span id="liveCursor" class="hidden inline-block w-0.5 h-5 bg-indigo-600 align-middle ml-0.5 animate-blink-cursor"></span>
+            </div>
+          </div>
+
+          <!-- Bottom Telemetry & Metrics Footer -->
+          <div class="px-4 sm:px-5 py-3 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <div class="flex items-center gap-4">
+              <span>Words: <strong id="wordCount" class="font-semibold text-slate-700">0</strong></span>
+              <span>Characters: <strong id="charCount" class="font-semibold text-slate-700">0</strong></span>
+              <span class="hidden sm:inline">Segments: <strong id="segmentCount" class="font-semibold text-slate-700">0</strong></span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="inline-flex items-center gap-1 text-slate-400">
+                <span class="w-2 h-2 rounded-full bg-slate-800"></span> Finalized
+              </span>
+              <span class="inline-flex items-center gap-1 text-indigo-600">
+                <span class="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></span> Live Interim
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Inline Error / Diagnostic Box (Shown only if mic permission denied or speech error occurs) -->
+        <div id="errorBox" class="hidden rounded-xl bg-rose-50 border border-rose-200 p-4 text-sm text-rose-800 flex items-start gap-3">
+          <i data-lucide="alert-circle" class="w-5 h-5 text-rose-600 shrink-0 mt-0.5"></i>
+          <div class="flex-1">
+            <p class="font-semibold" id="errorTitle">Microphone Error</p>
+            <p class="text-xs text-rose-700 mt-0.5" id="errorMessage">Please allow microphone permissions in your browser settings.</p>
+          </div>
+          <button type="button" onclick="hideError()" class="text-rose-500 hover:text-rose-700 p-1">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+      </div>
+
+      <!-- Right / Sidebar Column: Hinglish Test Prompts & Architecture Info (4 cols on lg) -->
+      <aside class="lg:col-span-4 flex flex-col gap-5">
+        
+        <!-- Sample Multilingual / Hinglish Phrases Card -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5">
+          <div class="flex items-center gap-2 mb-1">
+            <i data-lucide="languages" class="w-4 h-4 text-indigo-600"></i>
+            <h2 class="text-sm font-bold text-slate-900">Multilingual Test Prompts</h2>
+          </div>
+          <p class="text-xs text-slate-500 mb-4">
+            Try speaking these code-switched (Hindi + English) sentences aloud to test real-time bilingual transcription:
+          </p>
+
+          <div class="space-y-2.5">
+            <div class="p-3 rounded-xl bg-slate-50 hover:bg-indigo-50/50 border border-slate-200/80 transition group">
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-[10px] font-semibold uppercase tracking-wider text-indigo-600">Hinglish • Casual</span>
+                <button type="button" onclick="simulatePhrase('Aaj weather bahut accha hai, let’s go for a coffee.')" class="text-[11px] font-medium text-slate-400 hover:text-indigo-600 transition cursor-pointer" title="Insert sample to test export/copy">
+                  Demo Insert
+                </button>
+              </div>
+              <p class="text-xs sm:text-sm text-slate-800 font-medium leading-snug">
+                “Aaj weather bahut accha hai, let’s go for a coffee.”
+              </p>
+            </div>
+
+            <div class="p-3 rounded-xl bg-slate-50 hover:bg-indigo-50/50 border border-slate-200/80 transition group">
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-[10px] font-semibold uppercase tracking-wider text-violet-600">Hinglish • Workplace</span>
+                <button type="button" onclick="simulatePhrase('Please send me the project report kal subah tak.')" class="text-[11px] font-medium text-slate-400 hover:text-indigo-600 transition cursor-pointer" title="Insert sample to test export/copy">
+                  Demo Insert
+                </button>
+              </div>
+              <p class="text-xs sm:text-sm text-slate-800 font-medium leading-snug">
+                “Please send me the project report kal subah tak.”
+              </p>
+            </div>
+
+            <div class="p-3 rounded-xl bg-slate-50 hover:bg-indigo-50/50 border border-slate-200/80 transition group">
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-[10px] font-semibold uppercase tracking-wider text-emerald-600">Hinglish • Tech &amp; AI</span>
+                <button type="button" onclick="simulatePhrase('Yeh real-time speech recognition system Hindi aur English dono samajhta hai.')" class="text-[11px] font-medium text-slate-400 hover:text-indigo-600 transition cursor-pointer" title="Insert sample to test export/copy">
+                  Demo Insert
+                </button>
+              </div>
+              <p class="text-xs sm:text-sm text-slate-800 font-medium leading-snug">
+                “Yeh real-time speech recognition system Hindi aur English dono samajhta hai.”
+              </p>
+            </div>
+
+            <div class="p-3 rounded-xl bg-slate-50 hover:bg-indigo-50/50 border border-slate-200/80 transition group">
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-[10px] font-semibold uppercase tracking-wider text-amber-600">Pure Hindi / Devanagari</span>
+                <button type="button" onclick="simulatePhrase('नमस्ते, आज हम रियल-टाइम स्पीच टू टेक्स्ट एप्लिकेशन का परीक्षण कर रहे हैं।')" class="text-[11px] font-medium text-slate-400 hover:text-indigo-600 transition cursor-pointer" title="Insert sample to test export/copy">
+                  Demo Insert
+                </button>
+              </div>
+              <p class="text-xs sm:text-sm text-slate-800 font-medium leading-snug">
+                “नमस्ते, आज हम रियल-टाइम स्पीच टू टेक्स्ट एप्लिकेशन का परीक्षण कर रहे हैं।”
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- How It Works / Technical Pipeline Card -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5">
+          <div class="flex items-center gap-2 mb-3">
+            <i data-lucide="cpu" class="w-4 h-4 text-slate-700"></i>
+            <h2 class="text-sm font-bold text-slate-900">Real-Time Pipeline Specs</h2>
+          </div>
+          <ul class="space-y-2.5 text-xs text-slate-600">
+            <li class="flex items-start gap-2.5">
+              <span class="w-5 h-5 rounded-full bg-indigo-50 text-indigo-600 font-bold flex items-center justify-center shrink-0 text-[11px]">1</span>
+              <span><strong class="text-slate-800">Low-Latency Streaming:</strong> Uses <code class="font-mono text-[11px] bg-slate-100 px-1 rounded">interimResults = true</code> to render partial acoustic hypotheses mid-sentence.</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="w-5 h-5 rounded-full bg-indigo-50 text-indigo-600 font-bold flex items-center justify-center shrink-0 text-[11px]">2</span>
+              <span><strong class="text-slate-800">Code-Switch Handling:</strong> Leverages <code class="font-mono text-[11px] bg-slate-100 px-1 rounded">hi-IN</code> &amp; <code class="font-mono text-[11px] bg-slate-100 px-1 rounded">en-IN</code> acoustic models trained on bilingual Indian speech.</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="w-5 h-5 rounded-full bg-indigo-50 text-indigo-600 font-bold flex items-center justify-center shrink-0 text-[11px]">3</span>
+              <span><strong class="text-slate-800">Auto-Recovery Loop:</strong> Automatically restarts recognition streams on browser silence timeouts while recording is active.</span>
+            </li>
+          </ul>
+        </div>
+
+      </aside>
+    </div>
+  </main>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-16 opacity-0 pointer-events-none transition-all duration-300">
+    <div class="bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2.5 text-xs font-medium border border-slate-700">
+      <i id="toastIcon" data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+      <span id="toastMessage">Copied to clipboard!</span>
+    </div>
+  </div>
+
+  <script>
+    // Initialize Lucide icons
+    lucide.createIcons();
+
+    // =========================================================================
+    // 1. STATE & DOM REFERENCES
+    // =========================================================================
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    
+    const state = {
+      isRecording: false,
+      recognition: null,
+      finalTranscript: '',
+      interimTranscript: '',
+      segmentCount: 0,
+      selectedLang: 'hi-IN',
+      autoLanguages: ['hi-IN', 'en-IN'],
+      autoLangIndex: 0,
+      timerInterval: null,
+      secondsElapsed: 0,
+      // Web Audio API Visualizer state
+      audioCtx: null,
+      analyser: null,
+      mediaStream: null,
+      animationFrameId: null
+    };
+
+    // DOM Elements
+    const elements = {
+      compatibilityBanner: document.getElementById('compatibilityBanner'),
+      languageSelect: document.getElementById('languageSelect'),
+      toggleRecordBtn: document.getElementById('toggleRecordBtn'),
+      recordBtnLabel: document.getElementById('recordBtnLabel'),
+      micIcon: document.getElementById('micIcon'),
+      micPulseRing: document.getElementById('micPulseRing'),
+      statusBadge: document.getElementById('statusBadge'),
+      statusDot: document.getElementById('statusDot'),
+      statusText: document.getElementById('statusText'),
+      modeHintText: document.getElementById('modeHintText'),
+      activeLocalePill: document.getElementById('activeLocalePill'),
+      transcriptContainer: document.getElementById('transcriptContainer'),
+      emptyState: document.getElementById('emptyState'),
+      transcriptContent: document.getElementById('transcriptContent'),
+      finalSpan: document.getElementById('finalSpan'),
+      interimSpan: document.getElementById('interimSpan'),
+      liveCursor: document.getElementById('liveCursor'),
+      wordCount: document.getElementById('wordCount'),
+      charCount: document.getElementById('charCount'),
+      segmentCount: document.getElementById('segmentCount'),
+      sessionTimer: document.getElementById('sessionTimer'),
+      copyBtn: document.getElementById('copyBtn'),
+      downloadBtn: document.getElementById('downloadBtn'),
+      clearBtn: document.getElementById('clearBtn'),
+      errorBox: document.getElementById('errorBox'),
+      errorTitle: document.getElementById('errorTitle'),
+      errorMessage: document.getElementById('errorMessage'),
+      visualizerCanvas: document.getElementById('visualizerCanvas'),
+      audioLevelIndicator: document.getElementById('audioLevelIndicator'),
+      toast: document.getElementById('toast'),
+      toastMessage: document.getElementById('toastMessage')
+    };
+
+    // Language Mode Descriptions
+    const modeHints = {
+      'hi-IN': '<strong class="text-slate-800">Hinglish Mode Active (hi-IN):</strong> Best for sentences mixing Hindi and English words naturally (e.g., <em>"Kal meeting 10 baje schedule kar dena"</em>).',
+      'en-IN': '<strong class="text-slate-800">Indian English + Hindi Mix (en-IN):</strong> Optimized for English-dominant sentences containing Hindi nouns, names, or phrases.',
+      'auto': '<strong class="text-slate-800">Multilingual Adaptive Mode:</strong> Dynamically cycles between <code class="font-mono text-[11px] bg-slate-100 px-1 rounded">hi-IN</code> and <code class="font-mono text-[11px] bg-slate-100 px-1 rounded">en-IN</code> across pauses for seamless bilingual switching.',
+      'en-US': '<strong class="text-slate-800">US English Mode (en-US):</strong> Standard American English acoustic model with real-time streaming.',
+      'es-ES': '<strong class="text-slate-800">Spanish Mode (es-ES):</strong> Real-time Spanish speech recognition.',
+      'fr-FR': '<strong class="text-slate-800">French Mode (fr-FR):</strong> Real-time French speech recognition.',
+      'de-DE': '<strong class="text-slate-800">German Mode (de-DE):</strong> Real-time German speech recognition.',
+      'ja-JP': '<strong class="text-slate-800">Japanese Mode (ja-JP):</strong> Real-time Japanese speech recognition.'
+    };
+
+    // =========================================================================
+    // 2. INITIALIZATION & SPEECH RECOGNITION SETUP
+    // =========================================================================
+    function initApp() {
+      setupCanvas();
+      drawIdleWaveform();
+
+      if (!SpeechRecognition) {
+        elements.compatibilityBanner.classList.remove('hidden');
+        elements.toggleRecordBtn.disabled = true;
+        elements.toggleRecordBtn.classList.add('opacity-50', 'cursor-not-allowed');
+        updateStatus('unsupported', 'API Unsupported');
+        return;
+      }
+
+      createRecognitionInstance();
+    }
+
+    function createRecognitionInstance() {
+      const recognition = new SpeechRecognition();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+      recognition.lang = getEffectiveLanguage();
+
+      recognition.onstart = () => {
+        hideError();
+        updateStatus('listening', 'Listening Live...');
+        elements.liveCursor.classList.remove('hidden');
+      };
+
+      recognition.onresult = (event) => {
+        let interimBatch = '';
+
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const result = event.results[i];
+          const transcriptChunk = result[0].transcript;
+
+          if (result.isFinal) {
+            const formatted = formatFinalChunk(transcriptChunk);
+            state.finalTranscript += formatted;
+            state.segmentCount += 1;
+          } else {
+            interimBatch += transcriptChunk;
+          }
+        }
+
+        state.interimTranscript = interimBatch;
+        renderTranscript();
+      };
+
+      recognition.onerror = (event) => {
+        // Ignore 'no-speech' or 'aborted' during normal continuous operation
+        if (event.error === 'no-speech') {
+          return;
+        }
+        if (event.error === 'aborted' && !state.isRecording) {
+          return;
+        }
+
+        console.warn('SpeechRecognition Error:', event.error);
+
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          showError(
+            'Microphone Access Denied',
+            'Please grant microphone permission in your browser address bar and try again.'
+          );
+          stopRecording();
+        } else if (event.error === 'network') {
+          showError(
+            'Network Connection Required',
+            'Web Speech API requires an active internet connection to process speech models.'
+          );
+          stopRecording();
+        } else {
+          showError('Speech Recognition Notice', `Status: ${event.error}. Attempting to continue...`);
+        }
+      };
+
+      recognition.onend = () => {
+        // Commit any lingering interim text if stream resets unexpectedly
+        if (state.interimTranscript.trim()) {
+          state.finalTranscript += formatFinalChunk(state.interimTranscript);
+          state.interimTranscript = '';
+          renderTranscript();
+        }
+
+        // Auto-restart if user has not explicitly clicked Stop
+        if (state.isRecording) {
+          if (state.selectedLang === 'auto') {
+            state.autoLangIndex = (state.autoLangIndex + 1) % state.autoLanguages.length;
+            elements.activeLocalePill.textContent = `auto (${state.autoLanguages[state.autoLangIndex]})`;
+          }
+          try {
+            recognition.lang = getEffectiveLanguage();
+            recognition.start();
+          } catch (err) {
+            console.error('Restart error:', err);
+          }
+        } else {
+          elements.liveCursor.classList.add('hidden');
+          updateStatus('ready', 'Ready to Listen');
+        }
+      };
+
+      state.recognition = recognition;
+    }
+
+    function getEffectiveLanguage() {
+      if (state.selectedLang === 'auto') {
+        return state.autoLanguages[state.autoLangIndex];
+      }
+      return state.selectedLang;
+    }
+
+    function formatFinalChunk(text) {
+      const cleaned = text.trim();
+      if (!cleaned) return '';
+      // Capitalize first letter if starting fresh or after sentence punctuation
+      const needsSpace = state.finalTranscript.length > 0 && !/\s$/.test(state.finalTranscript);
+      const prefix = needsSpace ? ' ' : '';
+      const capitalized = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+      return prefix + capitalized;
+    }
+
+    // =========================================================================
+    // 3. RECORDING CONTROLS & TIMER
+    // =========================================================================
+    async function toggleRecording() {
+      if (state.isRecording) {
+        stopRecording();
+      } else {
+        await startRecording();
+      }
+    }
+
+    async function startRecording() {
+      if (!state.recognition) return;
+
+      try {
+        hideError();
+        // Start Web Audio API visualizer stream first
+        await startAudioVisualizer();
+
+        state.isRecording = true;
+        state.recognition.lang = getEffectiveLanguage();
+        state.recognition.start();
+
+        // Update UI Button to Active Recording State
+        elements.toggleRecordBtn.classList.remove('bg-indigo-600', 'hover:bg-indigo-700', 'shadow-indigo-600/20');
+        elements.toggleRecordBtn.classList.add('bg-rose-600', 'hover:bg-rose-700', 'shadow-rose-600/25');
+        elements.recordBtnLabel.textContent = 'Stop Listening';
+        elements.micIcon.setAttribute('data-lucide', 'square');
+        elements.micPulseRing.classList.remove('hidden');
+        elements.audioLevelIndicator.classList.remove('bg-slate-600');
+        elements.audioLevelIndicator.classList.add('bg-emerald-400', 'animate-pulse');
+        lucide.createIcons();
+
+        startTimer();
+      } catch (err) {
+        console.error('Failed to start recording:', err);
+        showError('Unable to Start Microphone', err.message || 'Check microphone permissions and device availability.');
+        stopRecording();
+      }
+    }
+
+    function stopRecording() {
+      state.isRecording = false;
+
+      if (state.recognition) {
+        try {
+          state.recognition.stop();
+        } catch (e) {
+          // Ignore if already stopped
+        }
+      }
+
+      stopAudioVisualizer();
+      stopTimer();
+
+      // Revert UI Button to Ready State
+      elements.toggleRecordBtn.classList.remove('bg-rose-600', 'hover:bg-rose-700', 'shadow-rose-600/25');
+      elements.toggleRecordBtn.classList.add('bg-indigo-600', 'hover:bg-indigo-700', 'shadow-indigo-600/20');
+      elements.recordBtnLabel.textContent = 'Start Listening';
+      elements.micIcon.setAttribute('data-lucide', 'mic');
+      elements.micPulseRing.classList.add('hidden');
+      elements.liveCursor.classList.add('hidden');
+      elements.audioLevelIndicator.classList.remove('bg-emerald-400', 'animate-pulse');
+      elements.audioLevelIndicator.classList.add('bg-slate-600');
+      lucide.createIcons();
+
+      updateStatus('ready', 'Paused / Ready');
+    }
+
+    function startTimer() {
+      clearInterval(state.timerInterval);
+      state.timerInterval = setInterval(() => {
+        state.secondsElapsed += 1;
+        const mins = String(Math.floor(state.secondsElapsed / 60)).padStart(2, '0');
+        const secs = String(state.secondsElapsed % 60).padStart(2, '0');
+        elements.sessionTimer.textContent = `${mins}:${secs}`;
+      }, 1000);
+    }
+
+    function stopTimer() {
+      clearInterval(state.timerInterval);
+    }
+
+    // =========================================================================
+    // 4. WEB AUDIO API LIVE WAVEFORM VISUALIZER
+    // =========================================================================
+    function setupCanvas() {
+      const canvas = elements.visualizerCanvas;
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+    }
+
+    window.addEventListener('resize', () => {
+      setupCanvas();
+      if (!state.isRecording) drawIdleWaveform();
+    });
+
+    async function startAudioVisualizer() {
+      try {
+        state.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        state.audioCtx = new AudioCtx();
+        const source = state.audioCtx.createMediaStreamSource(state.mediaStream);
+        state.analyser = state.audioCtx.createAnalyser();
+        state.analyser.fftSize = 128;
+        state.analyser.smoothingTimeConstant = 0.8;
+        source.connect(state.analyser);
+
+        renderFrequencyBars();
+      } catch (err) {
+        // Fallback if getUserMedia is restricted while SpeechRecognition still works
+        console.warn('Visualizer audio stream unavailable:', err);
+      }
+    }
+
+    function stopAudioVisualizer() {
+      if (state.animationFrameId) {
+        cancelAnimationFrame(state.animationFrameId);
+        state.animationFrameId = null;
+      }
+      if (state.mediaStream) {
+        state.mediaStream.getTracks().forEach(track => track.stop());
+        state.mediaStream = null;
+      }
+      if (state.audioCtx) {
+        state.audioCtx.close().catch(() => {});
+        state.audioCtx = null;
+      }
+      drawIdleWaveform();
+    }
+
+    function renderFrequencyBars() {
+      if (!state.analyser || !state.isRecording) return;
+
+      const canvas = elements.visualizerCanvas;
+      const ctx = canvas.getContext('2d');
+      const rect = canvas.getBoundingClientRect();
+      const width = rect.width;
+      const height = rect.height;
+
+      const bufferLength = state.analyser.frequencyBinCount;
+      const dataArray = new Uint8Array(bufferLength);
+      state.analyser.getByteFrequencyData(dataArray);
+
+      ctx.clearRect(0, 0, width, height);
+
+      const barCount = 44;
+      const gap = 3;
+      const barWidth = Math.max(2, (width - (barCount - 1) * gap) / barCount);
+
+      for (let i = 0; i < barCount; i++) {
+        // Sample lower-to-mid frequencies where human voice energy resides
+        const dataIndex = Math.floor((i / barCount) * (bufferLength * 0.65));
+        const value = dataArray[dataIndex] || 0;
+        const normalized = value / 255;
+        const barHeight = Math.max(4, normalized * (height - 8));
+
+        const x = i * (barWidth + gap);
+        const y = (height - barHeight) / 2;
+
+        // Gradient from Indigo to Violet/Emerald based on amplitude
+        const gradient = ctx.createLinearGradient(0, y, 0, y + barHeight);
+        gradient.addColorStop(0, '#818cf8');
+        gradient.addColorStop(0.5, '#6366f1');
+        gradient.addColorStop(1, '#34d399');
+
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.roundRect(x, y, barWidth, barHeight, 3);
+        ctx.fill();
+      }
+
+      state.animationFrameId = requestAnimationFrame(renderFrequencyBars);
+    }
+
+    function drawIdleWaveform() {
+      const canvas = elements.visualizerCanvas;
+      const ctx = canvas.getContext('2d');
+      const rect = canvas.getBoundingClientRect();
+      const width = rect.width;
+      const height = rect.height;
+
+      ctx.clearRect(0, 0, width, height);
+
+      const barCount = 44;
+      const gap = 3;
+      const barWidth = Math.max(2, (width - (barCount - 1) * gap) / barCount);
+
+      for (let i = 0; i < barCount; i++) {
+        const barHeight = 4;
+        const x = i * (barWidth + gap);
+        const y = (height - barHeight) / 2;
+
+        ctx.fillStyle = '#334155';
+        ctx.beginPath();
+        ctx.roundRect(x, y, barWidth, barHeight, 2);
+        ctx.fill();
+      }
+    }
+
+    // =========================================================================
+    // 5. TRANSCRIPT RENDERING, METRICS & EXPORT UTILITIES
+    // =========================================================================
+    function renderTranscript() {
+      const combinedText = (state.finalTranscript + (state.interimTranscript ? ' ' + state.interimTranscript : '')).trim();
+
+      if (!combinedText) {
+        elements.emptyState.classList.remove('hidden');
+        elements.transcriptContent.classList.add('hidden');
+      } else {
+        elements.emptyState.classList.add('hidden');
+        elements.transcriptContent.classList.remove('hidden');
+      }
+
+      elements.finalSpan.textContent = state.finalTranscript;
+      elements.interimSpan.textContent = state.interimTranscript
+        ? (state.finalTranscript ? ' ' : '') + state.interimTranscript
+        : '';
+
+      // Update Metrics
+      const words = combinedText ? combinedText.split(/\s+/).filter(Boolean).length : 0;
+      elements.wordCount.textContent = words;
+      elements.charCount.textContent = combinedText.length;
+      elements.segmentCount.textContent = state.segmentCount;
+
+      // Smooth Auto-Scroll to bottom
+      elements.transcriptContainer.scrollTo({
+        top: elements.transcriptContainer.scrollHeight,
+        behavior: 'smooth'
+      });
+    }
+
+    function updateStatus(type, label) {
+      elements.statusText.textContent = label;
+      elements.statusBadge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors';
+      elements.statusDot.className = 'w-2 h-2 rounded-full';
+
+      if (type === 'listening') {
+        elements.statusBadge.classList.add('bg-rose-50', 'text-rose-700', 'border-rose-200');
+        elements.statusDot.classList.add('bg-rose-500', 'animate-ping');
+      } else if (type === 'unsupported') {
+        elements.statusBadge.classList.add('bg-amber-50', 'text-amber-700', 'border-amber-200');
+        elements.statusDot.classList.add('bg-amber-500');
+      } else {
+        elements.statusBadge.classList.add('bg-slate-100', 'text-slate-600', 'border-slate-200');
+        elements.statusDot.classList.add('bg-slate-400');
+      }
+    }
+
+    function showError(title, message) {
+      elements.errorTitle.textContent = title;
+      elements.errorMessage.textContent = message;
+      elements.errorBox.classList.remove('hidden');
+    }
+
+    function hideError() {
+      elements.errorBox.classList.add('hidden');
+    }
+
+    function showToast(message) {
+      elements.toastMessage.textContent = message;
+      elements.toast.classList.remove('translate-y-16', 'opacity-0');
+      elements.toast.classList.add('translate-y-0', 'opacity-100');
+
+      clearTimeout(window.toastTimeout);
+      window.toastTimeout = setTimeout(() => {
+        elements.toast.classList.remove('translate-y-0', 'opacity-100');
+        elements.toast.classList.add('translate-y-16', 'opacity-0');
+      }, 2600);
+    }
+
+    // Allows testing UI/Export/Metrics with sample Hinglish sentences
+    function simulatePhrase(phrase) {
+      state.finalTranscript += formatFinalChunk(phrase);
+      state.segmentCount += 1;
+      renderTranscript();
+      showToast('Sample phrase added to transcript');
+    }
+
+    // =========================================================================
+    // 6. EVENT LISTENERS
+    // =========================================================================
+    elements.toggleRecordBtn.addEventListener('click', toggleRecording);
+
+    elements.languageSelect.addEventListener('change', (e) => {
+      state.selectedLang = e.target.value;
+      elements.modeHintText.innerHTML = modeHints[state.selectedLang] || '';
+      elements.activeLocalePill.textContent = state.selectedLang === 'auto' ? 'auto (hi/en)' : state.selectedLang;
+
+      // If actively recording, seamlessly restart with the newly selected language
+      if (state.isRecording && state.recognition) {
+        try {
+          state.recognition.stop(); // onend handler will immediately restart with new lang
+        } catch (err) {
+          console.error(err);
+        }
+      }
+    });
+
+    elements.copyBtn.addEventListener('click', () => {
+      const fullText = (state.finalTranscript + (state.interimTranscript ? ' ' + state.interimTranscript : '')).trim();
+      if (!fullText) {
+        showToast('Transcript is empty');
+        return;
+      }
+
+      // Reliable iFrame-compatible clipboard copy using execCommand fallback
+      const tempTextArea = document.createElement('textarea');
+      tempTextArea.value = fullText;
+      tempTextArea.style.position = 'fixed';
+      tempTextArea.style.left = '-9999px';
+      document.body.appendChild(tempTextArea);
+      tempTextArea.select();
+      try {
+        document.execCommand('copy');
+        showToast('Transcript copied to clipboard!');
+      } catch (err) {
+        showToast('Unable to copy text');
+      }
+      document.body.removeChild(tempTextArea);
+    });
+
+    elements.downloadBtn.addEventListener('click', () => {
+      const fullText = (state.finalTranscript + (state.interimTranscript ? ' ' + state.interimTranscript : '')).trim();
+      if (!fullText) {
+        showToast('Nothing to export yet');
+        return;
+      }
+
+      const timestamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+      const header = `VoxScript Real-Time Multilingual Transcript\nLocale: ${state.selectedLang}\nDate: ${new Date().toLocaleString()}\n--------------------------------------------------\n\n`;
+      const blob = new Blob([header + fullText], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `transcript-${timestamp}.txt`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      showToast('Downloaded transcript .TXT');
+    });
+
+    elements.clearBtn.addEventListener('click', () => {
+      state.finalTranscript = '';
+      state.interimTranscript = '';
+      state.segmentCount = 0;
+      state.secondsElapsed = 0;
+      elements.sessionTimer.textContent = '00:00';
+      renderTranscript();
+      showToast('Transcript cleared');
+    });
+
+    // Initialize on load
+    window.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>
