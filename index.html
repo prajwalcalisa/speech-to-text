@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Multilingual Real-Time Speech-to-Text</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen p-6">
+  <div class="max-w-4xl mx-auto space-y-6">
+    <header class="flex items-center justify-between border-b border-slate-800 pb-4">
+      <div>
+        <h1 class="text-2xl font-bold text-indigo-400">Real-Time Multilingual Speech-to-Text</h1>
+        <p class="text-sm text-slate-400">Self-Hosted Faster-Whisper (Hindi + English) • Relational DB CRUD</p>
+      </div>
+      <span id="statusBadge" class="px-3 py-1 rounded-full text-xs bg-slate-800 text-slate-300">Idle</span>
+    </header>
+
+    <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+      <div class="flex flex-wrap gap-3 items-center">
+        <input id="sessionTitle" type="text" placeholder="Session Title (e.g., Hinglish Standup)"
+          class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm flex-1 focus:outline-none focus:border-indigo-500" />
+        <button id="startBtn" onclick="startRecording()"
+          class="bg-emerald-600 hover:bg-emerald-500 px-4 py-2 rounded-lg text-sm font-medium">
+          Start Mic
+        </button>
+        <button id="stopBtn" onclick="stopRecording()" disabled
+          class="bg-rose-600 hover:bg-rose-500 disabled:opacity-40 px-4 py-2 rounded-lg text-sm font-medium">
+          Stop
+        </button>
+        <button onclick="saveTranscription()"
+          class="bg-indigo-600 hover:bg-indigo-500 px-4 py-2 rounded-lg text-sm font-medium">
+          Save to DB
+        </button>
+      </div>
+
+      <textarea id="liveTranscript" rows="4"
+        placeholder="Speak in Hindi, English, or Hinglish... Real-time transcription appears here."
+        class="w-full bg-slate-950 border border-slate-800 rounded-lg p-3 text-base text-slate-100 focus:outline-none"></textarea>
+
+      <div class="flex justify-between items-center text-xs text-slate-400">
+        <span id="detectedLang">Detected Language: —</span>
+        <button onclick="speakText(document.getElementById('liveTranscript').value)"
+          class="text-indigo-400 hover:underline">🔊 Listen (TTS)</button>
+      </div>
+    </section>
+
+    <section class="space-y-3">
+      <h2 class="text-lg font-semibold text-slate-200">Saved Transcriptions</h2>
+      <div id="historyList" class="space-y-3"></div>
+    </section>
+  </div>
+
+  <script>
+    let socket, mediaRecorder;
+    let detectedLangCode = "hi";
+
+    async function startRecording() {
+      const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+      socket = new WebSocket(`${protocol}//${location.host}/ws/transcribe`);
+
+      socket.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        if (data.type === "partial" && data.text) {
+          document.getElementById("liveTranscript").value = data.text;
+          detectedLangCode = data.detected_language || "hi";
+          document.getElementById("detectedLang").innerText = `Detected Language: ${detectedLangCode.toUpperCase()}`;
+        }
+      };
+
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0 && socket.readyState === WebSocket.OPEN) {
+          socket.send(e.data);
+        }
+      };
+
+      mediaRecorder.start(1500);
+      document.getElementById("startBtn").disabled = true;
+      document.getElementById("stopBtn").disabled = false;
+      document.getElementById("statusBadge").innerText = "Listening Live...";
+      document.getElementById("statusBadge").className = "px-3 py-1 rounded-full text-xs bg-emerald-900 text-emerald-300";
+    }
+
+    function stopRecording() {
+      if (mediaRecorder) mediaRecorder.stop();
+      if (socket) socket.close();
+      document.getElementById("startBtn").disabled = false;
+      document.getElementById("stopBtn").disabled = true;
+      document.getElementById("statusBadge").innerText = "Stopped";
+      document.getElementById("statusBadge").className = "px-3 py-1 rounded-full text-xs bg-slate-800 text-slate-300";
+    }
+
+    async function saveTranscription() {
+      const title = document.getElementById("sessionTitle").value || "Live Recording";
+      const content = document.getElementById("liveTranscript").value.trim();
+      if (!content) return alert("Nothing to save!");
+
+      await fetch("/api/transcriptions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, content, language_hint: detectedLangCode })
+      });
+
+      document.getElementById("sessionTitle").value = "";
+      document.getElementById("liveTranscript").value = "";
+      loadHistory();
+    }
+
+    async function loadHistory() {
+      const res = await fetch("/api/transcriptions");
+      const items = await res.json();
+      const container = document.getElementById("historyList");
+      container.innerHTML = items.map(item => `
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
+          <div class="flex justify-between items-center">
+            <input id="title-${item.id}" value="${item.title.replace(/"/g, '&quot;')}"
+              class="bg-transparent font-semibold text-indigo-300 focus:outline-none border-b border-transparent focus:border-indigo-500" />
+            <span class="text-xs text-slate-500">${new Date(item.created_at).toLocaleString()}</span>
+          </div>
+          <textarea id="content-${item.id}" rows="2"
+            class="w-full bg-slate-950 border border-slate-800 rounded p-2 text-sm text-slate-200">${item.content}</textarea>
+          <div class="flex gap-3 text-xs">
+            <button onclick="updateItem(${item.id})" class="text-emerald-400 hover:underline">Save Edit</button>
+            <button onclick="deleteItem(${item.id})" class="text-rose-400 hover:underline">Delete</button>
+            <button onclick="speakText(document.getElementById('content-${item.id}').value)" class="text-indigo-400 hover:underline">🔊 Play TTS</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    async function updateItem(id) {
+      const title = document.getElementById(`title-${id}`).value;
+      const content = document.getElementById(`content-${id}`).value;
+      await fetch(`/api/transcriptions/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, content })
+      });
+      loadHistory();
+    }
+
+    async function deleteItem(id) {
+      await fetch(`/api/transcriptions/${id}`, { method: "DELETE" });
+      loadHistory();
+    }
+
+    function speakText(text) {
+      if (!text) return;
+      const audio = new Audio(`/api/tts?text=${encodeURIComponent(text)}&lang=${detectedLangCode === 'en' ? 'en' : 'hi'}`);
+      audio.play();
+    }
+
+    loadHistory();
+  </script>
+</body>
+</html>
